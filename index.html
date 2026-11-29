@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Canary Yoruba training</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#14201c">
+<style>
+  :root { --bg:#f4f1ea; --card:#fffdf8; --ink:#1d2623; --mute:#66706b; --line:#e1dcd0; --accent:#1f6f5c; --warn:#b4531f; --bad:#a3262a; --ok:#1f6f5c; --run:#2a5db0; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#12171a; --card:#1a2125; --ink:#e8ece9; --mute:#93a09a; --line:#2b3439; --accent:#4fb89c; --warn:#e08a52; --bad:#ef6b6e; --ok:#4fb89c; --run:#6f9df0; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 20px 16px 48px; }
+  h1 { font-size: 22px; margin: 4px 0 2px; letter-spacing: -0.01em; }
+  .sub { color: var(--mute); font-size: 14px; margin: 0 0 18px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 14px; }
+  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--mute); margin: 0 0 10px; font-weight: 600; }
+  .pill { display:inline-block; padding: 3px 11px; border-radius: 999px; font-size: 13px; font-weight: 600; color:#fff; }
+  .pill.idle { background: var(--mute); } .pill.running { background: var(--run); } .pill.queued { background: var(--warn); }
+  .pill.published { background: var(--ok); } .pill.failed { background: var(--bad); }
+  .big { font-size: 30px; font-weight: 700; letter-spacing: -0.02em; }
+  .row { display:flex; gap: 22px; flex-wrap: wrap; align-items: baseline; }
+  .stat .lbl { font-size: 12px; color: var(--mute); }
+  .bar { height: 10px; background: var(--line); border-radius: 6px; overflow: hidden; margin-top: 10px; }
+  .bar > div { height: 100%; background: var(--accent); }
+  table { width:100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 7px 5px; white-space: nowrap; border-bottom: 1px solid var(--line); }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--mute); font-weight: 600; font-size: 12px; }
+  tr.smoke td { color: var(--mute); font-style: italic; }
+  .scroll { overflow-x: auto; }
+  @media (max-width: 520px) { .opt { display: none; } table { font-size: 13px; } th, td { padding: 7px 3px; } .card { padding: 14px 12px; } }
+  svg text { fill: var(--mute); font-size: 11px; }
+  .note { color: var(--bad); font-size: 14px; margin-top: 8px; }
+  .empty { color: var(--mute); font-size: 14px; }
+  footer { color: var(--mute); font-size: 12px; text-align: center; margin-top: 22px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Canary Yoruba training</h1>
+  <p class="sub" id="asof">Loading…</p>
+
+  <section class="card" id="status"><h2>Now</h2><div class="empty">Loading…</div></section>
+  <section class="card" id="progress"><h2>Progress</h2><div class="empty">Loading…</div></section>
+  <section class="card" id="chartcard"><h2>Validation WER by shard (lower is better)</h2><div id="chart" class="empty">Loading…</div></section>
+  <section class="card"><h2>Finished shards</h2><div class="scroll" id="table"><div class="empty">Loading…</div></div></section>
+  <footer id="foot"></footer>
+</main>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const fmtTime = (iso) => { if (!iso) return "–"; const d = new Date(iso); return isNaN(d) ? "–" : d.toLocaleString([], { dateStyle: "medium", timeStyle: "short" }); };
+const fmtShort = (iso) => { if (!iso) return "–"; const d = new Date(iso); return isNaN(d) ? "–" : d.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }); };
+const num = (v, n) => (typeof v === "number" ? v.toFixed(n) : "–");
+const ago = (iso) => {
+  if (!iso) return "";
+  const m = Math.round((Date.now() - new Date(iso)) / 60000);
+  if (isNaN(m)) return "";
+  if (m < 1) return "just now";
+  if (m < 90) return m + " min ago";
+  if (m < 60 * 36) return Math.round(m / 60) + " h ago";
+  return Math.round(m / 1440) + " days ago";
+};
+
+function renderStatus(d) {
+  const c = d.current || {};
+  const phase = c.phase || "none";
+  const labels = { none: "idle", queued: "queued on Kaggle", running: "training", complete: "finishing", published: "idle", failed: "needs attention" };
+  const cls = { none: "idle", queued: "queued", running: "running", complete: "running", published: "idle", failed: "failed" }[phase] || "idle";
+  let h = `<h2>Now</h2><div class="row"><div><span class="pill ${cls}">${esc(labels[phase] || phase)}</span></div>`;
+  if (phase === "queued" || phase === "running" || phase === "complete" || phase === "failed") {
+    h += `<div class="stat"><div class="big">Shard ${esc(c.shard)}${c.smoke ? " (smoke test)" : ""}</div><div class="lbl">started ${esc(fmtTime(c.started_utc))} (${esc(ago(c.started_utc))})</div></div>`;
+  } else {
+    const last = (d.history || []).filter((x) => !x.smoke).slice(-1)[0];
+    h += `<div class="stat"><div class="big">${last ? "Last: shard " + esc(last.shard) : "No shard finished yet"}</div>` +
+         (last ? `<div class="lbl">published ${esc(fmtTime(last.published_utc))} (${esc(ago(last.published_utc))})</div>` : "") + `</div>`;
+  }
+  h += `</div>`;
+  if (c.note) h += `<div class="note">${esc(c.note)}</div>`;
+  $("status").innerHTML = h;
+}
+
+function renderProgress(d) {
+  const real = (d.history || []).filter((x) => !x.smoke);
+  const done = new Set(real.map((x) => x.shard)).size;
+  const total = d.total_shards || 65;
+  const step = real.length ? real[real.length - 1].result.global_step : 0;
+  const tsteps = d.total_steps || 48204;
+  $("progress").innerHTML = `<h2>Progress</h2><div class="row">
+    <div class="stat"><div class="big">${done} / ${total}</div><div class="lbl">shards finished</div></div>
+    <div class="stat"><div class="big">${step.toLocaleString()}</div><div class="lbl">of ${tsteps.toLocaleString()} training steps</div></div>
+  </div><div class="bar"><div style="width:${Math.min(100, (100 * step) / tsteps).toFixed(1)}%"></div></div>`;
+}
+
+function renderChart(d) {
+  const pts = (d.history || []).filter((x) => !x.smoke && x.result && typeof x.result.val_wer === "number").map((x) => ({ s: x.shard, w: x.result.val_wer }));
+  if (!pts.length) { $("chart").innerHTML = '<div class="empty">No finished shard yet.</div>'; return; }
+  const W = 640, H = 200, L = 40, R = 14, T = 12, B = 28;
+  const maxS = Math.max(...pts.map((p) => p.s), 2), minS = Math.min(...pts.map((p) => p.s));
+  const ws = pts.map((p) => p.w), lo = Math.max(0, Math.min(...ws) - 0.05), hi = Math.min(1.5, Math.max(...ws) + 0.05);
+  const x = (s) => L + (maxS === minS ? (W - L - R) / 2 : ((s - minS) / (maxS - minS)) * (W - L - R));
+  const y = (w) => T + (1 - (w - lo) / (hi - lo || 1)) * (H - T - B);
+  let g = "";
+  for (let i = 0; i <= 3; i++) { const v = lo + ((hi - lo) * i) / 3; g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v.toFixed(2)}</text>`; }
+  const path = pts.map((p, i) => (i ? "L" : "M") + x(p.s).toFixed(1) + " " + y(p.w).toFixed(1)).join(" ");
+  const dots = pts.map((p) => `<circle cx="${x(p.s)}" cy="${y(p.w)}" r="4" fill="var(--accent)"><title>shard ${p.s}: WER ${p.w.toFixed(3)}</title></circle>`).join("");
+  const xl = minS === maxS ? `<text x="${(L + W - R) / 2}" y="${H - 8}" text-anchor="middle">shard ${minS}</text>` : `<text x="${L}" y="${H - 8}">shard ${minS}</text><text x="${W - R}" y="${H - 8}" text-anchor="end">shard ${maxS}</text>`;
+  $("chart").className = "";
+  $("chart").innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Validation WER by shard">${g}<path d="${path}" fill="none" stroke="var(--accent)" stroke-width="2"/>${dots}${xl}</svg>`;
+}
+
+function renderTable(d) {
+  const rows = (d.history || []).slice().reverse();
+  if (!rows.length) { $("table").innerHTML = '<div class="empty">No finished shard yet.</div>'; return; }
+  let h = `<table><tr><th>Shard</th><th>Finished</th><th>Steps</th><th>WER</th><th class="opt">Loss</th><th>BLEU</th><th class="opt">Train min</th></tr>`;
+  for (const x of rows) {
+    const r = x.result || {};
+    h += `<tr class="${x.smoke ? "smoke" : ""}"><td>${esc(x.shard)}${x.smoke ? " (smoke)" : ""}</td><td style="white-space:nowrap">${esc(fmtShort(x.published_utc))}</td><td>${esc(r.steps ?? "–")}</td><td>${num(r.val_wer, 3)}</td><td class="opt">${num(r.val_loss, 3)}</td><td>${num(r.val_bleu, 3)}</td><td class="opt">${num(r.train_minutes, 1)}</td></tr>`;
+  }
+  $("table").innerHTML = h + "</table>";
+}
+
+async function load() {
+  try {
+    const r = await fetch("data.json?t=" + Date.now(), { cache: "no-store" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const d = await r.json();
+    $("asof").textContent = "Data from " + fmtTime(d.generated_utc) + " (" + ago(d.generated_utc) + ")";
+    renderStatus(d); renderProgress(d); renderChart(d); renderTable(d);
+    $("foot").textContent = "Pull down or reload to refresh. The supervisor updates this page after each check.";
+  } catch (e) {
+    $("asof").textContent = "Could not load the data (" + e.message + "). Reload to try again.";
+  }
+}
+load();
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+</script>
+</body>
+</html>

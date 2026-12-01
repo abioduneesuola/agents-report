@@ -1,13 +1,13 @@
 {
- "generated_utc": "2026-12-01T11:07:55Z",
+ "generated_utc": "2026-12-01T11:09:04Z",
  "total_shards": 65,
  "total_steps": 48204,
  "current": {
-  "phase": "published",
-  "shard": 15,
+  "phase": "running",
+  "shard": 16,
   "smoke": false,
-  "started_utc": "2026-12-01T08:58:29Z",
-  "published_utc": "2026-12-01T11:07:52Z",
+  "started_utc": "2026-12-01T11:08:19Z",
+  "published_utc": null,
   "note": null
  },
  "history": [

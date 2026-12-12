@@ -1,13 +1,13 @@
 {
- "generated_utc": "2026-12-12T04:59:30Z",
+ "generated_utc": "2026-12-12T06:51:06Z",
  "total_shards": 65,
  "total_steps": 48204,
  "current": {
-  "phase": "queued",
+  "phase": "published",
   "shard": 62,
   "smoke": false,
   "started_utc": "2026-12-12T04:19:14Z",
-  "published_utc": null,
+  "published_utc": "2026-12-12T06:51:05Z",
   "note": null
  },
  "history": [
@@ -924,6 +924,21 @@
     "val_bleu": 0.16943359375,
     "train_minutes": 30.9,
     "global_step": 45540
+   }
+  },
+  {
+   "shard": 62,
+   "smoke": false,
+   "started_utc": "2026-12-12T04:19:14Z",
+   "published_utc": "2026-12-12T06:51:05Z",
+   "result": {
+    "train_clips": 11987,
+    "steps": 749,
+    "val_wer": 0.6720060706138611,
+    "val_loss": 0.7168408036231995,
+    "val_bleu": 0.16867651045322418,
+    "train_minutes": 30.5,
+    "global_step": 46289
    }
   }
  ]
